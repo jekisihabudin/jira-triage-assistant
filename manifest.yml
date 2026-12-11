@@ -1,0 +1,26 @@
+modules:
+  jira:issuePanel:
+    - key: triage-assistant-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Triage Assistant
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      description: One-paragraph triage summary and a suggested priority for this issue, with the reasons explained.
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+    - read:confluence-content.summary
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: <your app id>

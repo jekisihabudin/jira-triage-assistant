@@ -1,0 +1,47 @@
+name: Forge deploy
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+      FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Forge CLI
+        run: npm install -g @forge/cli
+
+      - name: Register app if needed
+        run: |
+          if grep -q '<your app id>' manifest.yml; then
+            forge register "Jira Triage Assistant" --non-interactive --personal -y
+            git config user.name "github-actions"
+            git config user.email "github-actions@github.com"
+            git add manifest.yml
+            git commit -m "Register Forge app [skip ci]"
+            git push
+          fi
+
+      - name: Deploy
+        run: forge deploy --non-interactive
+
+      - name: Install to demo site
+        run: |
+          forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira \
+            || forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira --upgrade
