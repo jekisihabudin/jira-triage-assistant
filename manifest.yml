@@ -7,7 +7,8 @@ modules:
       render: native
       title: Triage Assistant
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
-      description: One-paragraph triage summary and a suggested priority for this issue, with the reasons explained.
+      description: One-paragraph triage summary and a suggested priority for this
+        issue, with the reasons explained.
   function:
     - key: resolver
       handler: index.handler
@@ -23,4 +24,4 @@ app:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
-  id: <your app id>
+  id: ari:cloud:ecosystem::app/2052d3a6-35c6-42e1-9ec3-463cc6d7505a
