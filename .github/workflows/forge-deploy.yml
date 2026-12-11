@@ -31,22 +31,31 @@ jobs:
 
       - name: Register app if needed
         run: |
+          run_forge() {
+            local label="$1"; shift
+            echo "--- $label ---"
+            OUT=$("$@" 2>&1); RC=$?
+            echo "$OUT"
+            if [ $RC -ne 0 ]; then
+              MSG=$(echo "$OUT" | tr '\n' ' ' | cut -c1-800)
+              echo "::error::$label failed (exit $RC): $MSG"
+              exit $RC
+            fi
+          }
           if grep -q '<your app id>' manifest.yml; then
-            echo "--- developer spaces list ---"
-            forge developer-spaces list --non-interactive || true
-            SPACE_ID=$(forge developer-spaces list --non-interactive 2>/dev/null | grep -oE '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' | head -1)
+            run_forge "forge whoami" forge whoami --non-interactive
+            run_forge "developer-spaces list" forge developer-spaces list --non-interactive --json
+            SPACE_ID=$(echo "$OUT" | grep -oE '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' | head -1 || true)
             if [ -z "$SPACE_ID" ]; then
-              echo "--- creating developer space ---"
-              CREATE_OUT=$(forge developer-spaces create --name "Jeki Apps" --non-interactive)
-              echo "$CREATE_OUT"
-              SPACE_ID=$(echo "$CREATE_OUT" | grep -oE '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' | head -1)
+              run_forge "developer-spaces create" forge developer-spaces create "Jeki Apps" --non-interactive --json
+              SPACE_ID=$(echo "$OUT" | grep -oE '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' | head -1 || true)
             fi
             echo "Developer Space ID: $SPACE_ID"
             if [ -z "$SPACE_ID" ]; then
-              echo "Could not determine Developer Space ID"
+              echo "::error::Could not determine Developer Space ID from list/create output"
               exit 1
             fi
-            forge register "Jira Triage Assistant" --non-interactive --personal -y -s "$SPACE_ID"
+            run_forge "forge register" forge register "Jira Triage Assistant" --non-interactive -y -s "$SPACE_ID"
             git config user.name "github-actions"
             git config user.email "github-actions@github.com"
             git add manifest.yml
@@ -55,9 +64,26 @@ jobs:
           fi
 
       - name: Deploy
-        run: forge deploy --non-interactive
+        run: |
+          OUT=$(forge deploy --non-interactive 2>&1); RC=$?
+          echo "$OUT"
+          if [ $RC -ne 0 ]; then
+            MSG=$(echo "$OUT" | tr '\n' ' ' | cut -c1-800)
+            echo "::error::forge deploy failed (exit $RC): $MSG"
+            exit $RC
+          fi
 
       - name: Install to demo site
         run: |
-          forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira \
-            || forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira --upgrade
+          OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira 2>&1); RC=$?
+          echo "$OUT"
+          if [ $RC -ne 0 ]; then
+            echo "--- retrying with --upgrade ---"
+            OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira --upgrade 2>&1); RC=$?
+            echo "$OUT"
+          fi
+          if [ $RC -ne 0 ]; then
+            MSG=$(echo "$OUT" | tr '\n' ' ' | cut -c1-800)
+            echo "::error::forge install failed (exit $RC): $MSG"
+            exit $RC
+          fi
