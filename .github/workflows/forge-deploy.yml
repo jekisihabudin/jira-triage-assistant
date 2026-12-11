@@ -81,15 +81,24 @@ jobs:
             MSG=$(echo "$OUT" | tr '\n' ' ' | cut -c1-800)
             echo "::warning::forge site provision exited $RC (continuing to install): $MSG"
           fi
-          RC=0; OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira 2>&1) || RC=$?
-          echo "$OUT"
-          if [ $RC -ne 0 ]; then
-            echo "--- retrying with --upgrade ---"
-            RC=0; OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira --upgrade 2>&1) || RC=$?
+          FIRST_ERR=""
+          RC=1
+          for ATTEMPT in 1 2 3 4; do
+            echo "--- install attempt $ATTEMPT ---"
+            RC=0; OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira 2>&1) || RC=$?
             echo "$OUT"
-          fi
+            if [ $RC -eq 0 ]; then break; fi
+            if [ -z "$FIRST_ERR" ]; then FIRST_ERR="$OUT"; fi
+            if echo "$OUT" | grep -qiE 'already installed|upgrade'; then
+              echo "--- app already installed, trying --upgrade ---"
+              RC=0; OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira --upgrade 2>&1) || RC=$?
+              echo "$OUT"
+              break
+            fi
+            if [ $ATTEMPT -lt 4 ]; then sleep 45; fi
+          done
           if [ $RC -ne 0 ]; then
-            MSG=$(echo "$OUT" | tr '\n' ' ' | cut -c1-800)
+            MSG=$(echo "FIRST: $FIRST_ERR LAST: $OUT" | tr '\n' ' ' | cut -c1-1200)
             echo "::error::forge install failed (exit $RC): $MSG"
             exit $RC
           fi
