@@ -25,7 +25,9 @@ jobs:
         run: npm ci
 
       - name: Install Forge CLI
-        run: npm install -g @forge/cli
+        run: |
+          npm install -g @forge/cli
+          forge settings set usage-analytics false
 
       - name: Register app if needed
         run: |
