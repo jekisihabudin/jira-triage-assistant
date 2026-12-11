@@ -34,7 +34,7 @@ jobs:
           run_forge() {
             local label="$1"; shift
             echo "--- $label ---"
-            OUT=$("$@" 2>&1); RC=$?
+            RC=0; OUT=$("$@" 2>&1) || RC=$?
             echo "$OUT"
             if [ $RC -ne 0 ]; then
               MSG=$(echo "$OUT" | tr '\n' ' ' | cut -c1-800)
@@ -65,7 +65,7 @@ jobs:
 
       - name: Deploy
         run: |
-          OUT=$(forge deploy --non-interactive 2>&1); RC=$?
+          RC=0; OUT=$(forge deploy --non-interactive 2>&1) || RC=$?
           echo "$OUT"
           if [ $RC -ne 0 ]; then
             MSG=$(echo "$OUT" | tr '\n' ' ' | cut -c1-800)
@@ -75,11 +75,11 @@ jobs:
 
       - name: Install to demo site
         run: |
-          OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira 2>&1); RC=$?
+          RC=0; OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira 2>&1) || RC=$?
           echo "$OUT"
           if [ $RC -ne 0 ]; then
             echo "--- retrying with --upgrade ---"
-            OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira --upgrade 2>&1); RC=$?
+            RC=0; OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Jira --upgrade 2>&1) || RC=$?
             echo "$OUT"
           fi
           if [ $RC -ne 0 ]; then
