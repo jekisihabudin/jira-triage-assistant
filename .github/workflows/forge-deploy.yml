@@ -32,7 +32,21 @@ jobs:
       - name: Register app if needed
         run: |
           if grep -q '<your app id>' manifest.yml; then
-            forge register "Jira Triage Assistant" --non-interactive --personal -y
+            echo "--- developer spaces list ---"
+            forge developer-spaces list --non-interactive || true
+            SPACE_ID=$(forge developer-spaces list --non-interactive 2>/dev/null | grep -oE '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' | head -1)
+            if [ -z "$SPACE_ID" ]; then
+              echo "--- creating developer space ---"
+              CREATE_OUT=$(forge developer-spaces create --name "Jeki Apps" --non-interactive)
+              echo "$CREATE_OUT"
+              SPACE_ID=$(echo "$CREATE_OUT" | grep -oE '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' | head -1)
+            fi
+            echo "Developer Space ID: $SPACE_ID"
+            if [ -z "$SPACE_ID" ]; then
+              echo "Could not determine Developer Space ID"
+              exit 1
+            fi
+            forge register "Jira Triage Assistant" --non-interactive --personal -y -s "$SPACE_ID"
             git config user.name "github-actions"
             git config user.email "github-actions@github.com"
             git add manifest.yml
