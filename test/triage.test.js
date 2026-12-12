@@ -4,15 +4,15 @@
 // converter (src/adf.js) and the Confluence helpers (src/confluence.js).
 // Run: npm test
 
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { mapJiraIssueToEngineInput } from '../src/issue-map.js';
-import { adfToText } from '../src/adf.js';
-import {
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { mapJiraIssueToEngineInput } = require('../src/issue-map.js');
+const { adfToText } = require('../src/adf.js');
+const {
   extractConfluenceUrls,
   parsePageId,
   resolveLinkedPages,
-} from '../src/confluence.js';
+} = require('../src/confluence.js');
 
 // --- issue mapper ---
 

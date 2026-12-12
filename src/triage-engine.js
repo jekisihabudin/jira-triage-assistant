@@ -336,7 +336,6 @@ if (typeof window !== 'undefined') {
   window.JiraTriage = { triageIssue: triageIssue };
 }
 
-// ESM export for the Forge app. The single source of truth for the rules is
-// ../triage-rules/triage.js (spec: ../triage-rules/RULES.md, tests:
-// ../triage-rules/test.js). Keep this copy in sync when the rules change.
-export { triageIssue, BANDS, PRIORITY_MEANING };
+// The single source of truth for the rules is ../triage-rules/triage.js
+// (spec: ../triage-rules/RULES.md, tests: ../triage-rules/test.js).
+// Keep this copy in sync when the rules change.

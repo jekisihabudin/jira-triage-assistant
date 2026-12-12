@@ -3,7 +3,7 @@
 // Recursive walk: collect every text node, keep paragraph breaks.
 
 /** Convert an ADF document (or null) to plain text. */
-export function adfToText(adf) {
+function adfToText(adf) {
   if (!adf) return '';
   if (typeof adf === 'string') return adf;
   const lines = [];
@@ -60,3 +60,5 @@ function walk(node, lines) {
   }
   children.forEach((child) => walk(child, lines));
 }
+
+module.exports = { adfToText };

@@ -2,7 +2,7 @@
 // deterministic triage engine (src/triage-engine.js, spec in
 // ../triage-rules/RULES.md). Pure function — unit-tested in test/.
 
-import { adfToText } from './adf.js';
+const { adfToText } = require('./adf.js');
 
 /**
  * @param {object} issueData — GET /rest/api/3/issue/{key} response
@@ -10,7 +10,7 @@ import { adfToText } from './adf.js';
  *   components, status, assignee, created, comment)
  * @returns engine input for triageIssue(issue, now)
  */
-export function mapJiraIssueToEngineInput(issueData) {
+function mapJiraIssueToEngineInput(issueData) {
   const f = (issueData && issueData.fields) || {};
   return {
     key: (issueData && issueData.key) || null,
@@ -29,3 +29,5 @@ export function mapJiraIssueToEngineInput(issueData) {
     assignee: (f.assignee && f.assignee.displayName) || null,
   };
 }
+
+module.exports = { mapJiraIssueToEngineInput };

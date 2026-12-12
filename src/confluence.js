@@ -5,7 +5,7 @@
 // app is already allowed to read (scope: read:confluence-content.summary).
 
 /** Extract Confluence page URLs from free text. */
-export function extractConfluenceUrls(text) {
+function extractConfluenceUrls(text) {
   if (!text) return [];
   const matches = text.match(/https?:\/\/[^\s"'<>]+\/wiki\/[^\s"'<>]+/gi) || [];
   const seen = new Set();
@@ -22,7 +22,7 @@ export function extractConfluenceUrls(text) {
  * Supports /wiki/spaces/SPACE/pages/<id>/... and /wiki/pages/viewpage.action?pageId=<id>.
  * Returns the id string, or null when the URL has no id.
  */
-export function parsePageId(url) {
+function parsePageId(url) {
   if (!url) return null;
   const byPath = url.match(/\/pages\/(\d+)(?:\/|$|\?|#)/);
   if (byPath) return byPath[1];
@@ -37,7 +37,7 @@ export function parsePageId(url) {
  * passes a real implementation, tests pass a fake. URLs without a parseable
  * id are returned with title 'Linked Confluence page'.
  */
-export async function resolveLinkedPages(urls, fetchPage) {
+async function resolveLinkedPages(urls, fetchPage) {
   const pages = [];
   for (const url of urls) {
     const pageId = parsePageId(url);
@@ -55,3 +55,5 @@ export async function resolveLinkedPages(urls, fetchPage) {
   }
   return pages;
 }
+
+module.exports = { extractConfluenceUrls, parsePageId, resolveLinkedPages };

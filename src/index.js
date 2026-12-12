@@ -18,22 +18,19 @@
 // Scopes needed (manifest.yml):
 //   read:jira-work, read:confluence-content.summary
 
-import ResolverModule from '@forge/resolver';
-import apiModule, { route } from '@forge/api';
-import { triageIssue } from './triage-engine.js';
-import { mapJiraIssueToEngineInput } from './issue-map.js';
-import { adfToText } from './adf.js';
-import { extractConfluenceUrls, resolveLinkedPages } from './confluence.js';
-
-// Interop guard: package.json has "type": "module", so webpack treats
-// this file as strict ESM and a default import of the CommonJS
-// @forge/resolver / @forge/api packages yields the module namespace
-// object, not the class/API — `new Resolver()` then throws
-// "out_namespaceObject is not a constructor" at invoke time
-// (reproduced locally with a webpack bundle). Unwrap .default when
-// present; fall back to the module itself otherwise.
-const Resolver = ResolverModule.default || ResolverModule;
-const api = apiModule.default || apiModule;
+// CommonJS on purpose: package.json must NOT have "type": "module".
+// With type:module, Forge's webpack bundling produced a bundle whose
+// handler the runtime could not invoke ("i[Q.functionName] is not a
+// function", after an earlier "namespaceObject is not a constructor"
+// from ESM/CJS interop on @forge/resolver). Plain require() of the
+// CommonJS @forge packages is what Forge templates assume.
+const Resolver = require('@forge/resolver').default;
+const api = require('@forge/api').default;
+const { route } = require('@forge/api');
+const { triageIssue } = require('./triage-engine.js');
+const { mapJiraIssueToEngineInput } = require('./issue-map.js');
+const { adfToText } = require('./adf.js');
+const { extractConfluenceUrls, resolveLinkedPages } = require('./confluence.js');
 
 const resolver = new Resolver();
 
@@ -83,4 +80,4 @@ resolver.define('getTriage', async ({ payload, context }) => {
   };
 });
 
-export const handler = resolver.getDefinitions();
+exports.handler = resolver.getDefinitions();
