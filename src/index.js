@@ -5,10 +5,9 @@
 // a one-paragraph summary, a suggested priority (P0–P3) with reasons, and
 // suggested next steps. No LLM calls, no paid services.
 //
-// The scoring rules live in ONE place: src/triage-engine.js, whose source
-// of truth is ../triage-rules/triage.js (spec: ../triage-rules/RULES.md,
-// tests: ../triage-rules/test.js, 6/6 passing). The resolver only maps the
-// Jira response into the engine's input shape (src/issue-map.js).
+// The scoring rules live in src/triage-engine.js (spec:
+// docs/triage-rules.md). The resolver only maps the Jira response into
+// the engine's input shape (src/issue-map.js).
 //
 // Calls use api.asApp(), not asUser(): asUser() needs a per-user
 // "Allow access" consent grant, and because the frontend catches the
@@ -28,16 +27,17 @@ const Resolver = require('@forge/resolver').default;
 const api = require('@forge/api').default;
 const { route } = require('@forge/api');
 const { triageIssue } = require('./triage-engine.js');
-const { mapJiraIssueToEngineInput } = require('./issue-map.js');
+const { mapJiraIssueToEngineInput, issueKeyFromContext } = require('./issue-map.js');
 const { adfToText } = require('./adf.js');
 const { extractConfluenceUrls, resolveLinkedPages } = require('./confluence.js');
 
 const resolver = new Resolver();
 
-resolver.define('getTriage', async ({ payload, context }) => {
-  const issueKey =
-    (payload && payload.issueKey) ||
-    (context && context.extension && context.extension.issue && context.extension.issue.key);
+resolver.define('getTriage', async ({ context }) => {
+  // Context only, never the client payload: asApp() can read any issue
+  // the app can see, so a payload-supplied key would let the panel be
+  // pointed at an arbitrary issue instead of the one being viewed.
+  const issueKey = issueKeyFromContext(context);
 
   if (!issueKey) {
     throw new Error('No issue key available to triage.');
@@ -54,6 +54,8 @@ resolver.define('getTriage', async ({ payload, context }) => {
   const engineInput = mapJiraIssueToEngineInput(issueData);
 
   // 2. Find Confluence pages linked from the issue and fetch their titles.
+  // URL-inclusive conversion here (link extraction needs the URLs); the
+  // engine input above deliberately excludes them from keyword scanning.
   const descriptionText = adfToText((issueData.fields || {}).description);
   const urls = extractConfluenceUrls(`${engineInput.summary}\n${descriptionText}`);
   const linkedPages = await resolveLinkedPages(urls, async (pageId) => {

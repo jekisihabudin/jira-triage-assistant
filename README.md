@@ -30,10 +30,12 @@ type, Jira priority, keywords, labels, age, comment count, assignee and
 status. The same issue always produces the same priority. There are no LLM
 calls anywhere — no API keys, no per-call cost.
 
-- Rules spec: `../triage-rules/RULES.md`
-- Rule engine (single source of truth): `../triage-rules/triage.js`
-- The Forge app ships a copy at `src/triage-engine.js` (Forge only deploys
-  `src/`, so keep the two in sync when the rules change).
+- Rules spec: `docs/triage-rules.md`
+- Rule engine: `src/triage-engine.js` (zero dependencies, unit-tested)
+- Keyword matching is word-boundary-based: "change" does not trigger
+  "hang", "download" does not trigger "down".
+- Confluence links are detected in plain text, hyperlinks, and smart
+  links, capped at 5 pages per issue.
 
 ## Project layout
 
@@ -47,8 +49,10 @@ src/
   adf.js                  Atlassian Document Format -> plain text
   confluence.js           Finds + resolves linked Confluence pages
   frontend/index.jsx      Issue panel UI (UI Kit, render: native)
+docs/
+  triage-rules.md         Scoring rules spec
 test/
-  triage.test.js          Unit tests for the app's own code (mapper, ADF, Confluence)
+  triage.test.js          Unit tests (mapper, ADF, Confluence, keywords)
 ```
 
 ## Setup (needs an Atlassian account — see below)

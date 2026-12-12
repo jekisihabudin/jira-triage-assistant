@@ -20,13 +20,15 @@
 // --- Signal vocabularies -------------------------------------------------
 
 const CRITICAL_KEYWORDS = [
-  'crash', 'data loss', 'data-loss', 'security', 'vulnerability', 'breach',
-  'outage', 'down', 'unavailable', 'payment', 'login', 'corrupt', 'leak',
+  'crash', 'data loss', 'security', 'vulnerability', 'vulnerabilities',
+  'breach', 'outage', 'down', 'downtime', 'unavailable', 'payment', 'login',
+  'log in',
+  'corrupt', 'leak',
 ];
 
 const MAJOR_KEYWORDS = [
-  'slow', 'performance', 'timeout', 'error', 'fail', 'broken', 'regression',
-  'memory', 'freeze', 'hang',
+  'slow', 'performance', 'timeout', 'timed out', 'error', 'fail', 'broken',
+  'regression', 'memory', 'freeze', 'freezing', 'frozen', 'hang', 'hung',
 ];
 
 const MINOR_KEYWORDS = [
@@ -79,8 +81,23 @@ function lower(value) {
   return String(value == null ? '' : value).toLowerCase();
 }
 
+// Word-boundary keyword match, with common inflections allowed
+// (crashes, failing, errors, slowly, corruption, failure, leakage).
+// Plain substring matching false-positived on unrelated words:
+// "change" contains "hang", "download"/"downtown" contain "down".
+// A space in a keyword also matches a hyphen ("data loss" ~ "data-loss").
+function keywordPattern(word) {
+  const escaped = word
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/ /g, '[\\s-]+');
+  return new RegExp(
+    '(?<![a-z0-9])' + escaped +
+      '(?:s|es|ed|ing|d|ly|ness|ion|ions|age|ure|ures)?(?![a-z0-9])'
+  );
+}
+
 function containsAny(text, words) {
-  return words.filter((w) => text.includes(w));
+  return words.filter((w) => keywordPattern(w).test(text));
 }
 
 function joinList(items) {
@@ -109,27 +126,48 @@ function priorityForScore(score) {
 // --- Core ------------------------------------------------------------------
 
 function triageIssue(issue, now) {
+  issue = issue && typeof issue === 'object' ? issue : {};
   const ref = now ? new Date(now) : new Date();
   const text = lower(issue.summary) + ' ' + lower(issue.description);
-  const labels = (issue.labels || []).map((l) => lower(l));
-  const type = lower(issue.type || 'Task');
+  // Dedupe: the same label twice must not score (or read) twice.
+  const labels = [
+    ...new Set(
+      (Array.isArray(issue.labels) ? issue.labels : [])
+        .map((l) => lower(l).trim())
+        .filter(Boolean)
+    ),
+  ];
+  // Jira Service Management names its system types "[System] Incident" etc.
+  const type = lower(issue.type || 'Task').replace(/^\[system\]\s*/, '');
   const jiraPriority = lower(issue.priority || 'Medium');
   const status = lower(issue.status || 'To Do');
-  const comments = typeof issue.comments === 'number' ? issue.comments : 0;
+  // Jira status category key: 'new' | 'indeterminate' | 'done'. The name
+  // alone misses custom/localised workflows ("Selesai", "In Review", ...).
+  const statusCategory = lower(issue.statusCategory);
+  const comments =
+    typeof issue.comments === 'number' && Number.isFinite(issue.comments)
+      ? issue.comments
+      : 0;
   const age = ageDays(issue, ref);
 
   // Resolved issues need no triage — just verify and close.
-  if (status === 'done' || status === 'resolved' || status === 'closed') {
+  if (
+    statusCategory === 'done' ||
+    status === 'done' ||
+    status === 'resolved' ||
+    status === 'closed'
+  ) {
+    const statusLabel = issue.status ? status : 'done';
     return {
       key: issue.key || null,
       priority: 'P3',
       score: 0,
       summary:
         'This issue is already ' +
-        status +
+        statusLabel +
         '. No triage is needed; verify the fix and close it.',
       actions: ['Verify the fix and close the issue.'],
-      reasons: ['status is ' + status + ' (no triage needed)'],
+      reasons: ['status is ' + statusLabel + ' (no triage needed)'],
       signals: { critical: [], major: [], minor: [], duplicate: false },
     };
   }
@@ -178,11 +216,17 @@ function triageIssue(issue, now) {
   const majorLabelPoints = Math.min(majorLabelHits.length * MAJOR_LABEL_POINTS, 10);
   if (criticalLabelPoints > 0) {
     score += criticalLabelPoints;
-    reasons.push('critical labels: ' + criticalLabelHits.join(', ') + ' (+' + criticalLabelPoints + ')');
+    reasons.push(
+      'critical labels: ' + criticalLabelHits.join(', ') + ' (+' + criticalLabelPoints +
+        (criticalLabelHits.length * CRITICAL_LABEL_POINTS > criticalLabelPoints ? ', capped' : '') + ')'
+    );
   }
   if (majorLabelPoints > 0) {
     score += majorLabelPoints;
-    reasons.push('major labels: ' + majorLabelHits.join(', ') + ' (+' + majorLabelPoints + ')');
+    reasons.push(
+      'major labels: ' + majorLabelHits.join(', ') + ' (+' + majorLabelPoints +
+        (majorLabelHits.length * MAJOR_LABEL_POINTS > majorLabelPoints ? ', capped' : '') + ')'
+    );
   }
 
   // 5. Age of the issue.
@@ -208,19 +252,30 @@ function triageIssue(issue, now) {
     score += UNASSIGNED_POINTS;
     reasons.push('unassigned (+' + UNASSIGNED_POINTS + ')');
   }
-  if (status === 'in progress') {
+  if (status === 'in progress' || statusCategory === 'indeterminate') {
     score += IN_PROGRESS_POINTS;
-    reasons.push('already in progress (' + IN_PROGRESS_POINTS + ')');
+    reasons.push(
+      status === 'in progress'
+        ? 'already in progress (' + IN_PROGRESS_POINTS + ')'
+        : 'status "' + (issue.status || 'In Progress') +
+            '" is in the In Progress category (' + IN_PROGRESS_POINTS + ')'
+    );
   }
 
   // Duplicate detection: explicit label, or "same as" / "duplicate of" in text.
   const duplicate =
     labels.includes('duplicate') ||
-    text.includes('same as') ||
-    text.includes('duplicate of');
+    containsAny(text, ['same as', 'duplicate of']).length > 0;
 
   let priority = priorityForScore(score);
-  if (duplicate && priority === 'P0') priority = 'P1'; // a duplicate is never a P0
+  if (duplicate && priority === 'P0') {
+    priority = 'P1'; // a duplicate is never a P0
+    // Explain the cap: otherwise the reasons sum to a P0 score next to a
+    // P1 suggestion, which reads like an arithmetic error in the panel.
+    reasons.push(
+      'duplicate issue — capped at P1, never P0 (score ' + score + ' would otherwise be P0)'
+    );
+  }
 
   const needsInfo =
     (type === 'bug' || type === 'incident') &&
@@ -247,9 +302,9 @@ function triageIssue(issue, now) {
 // --- Summary and actions ---------------------------------------------------
 
 function buildSummary(issue, ctx) {
-  const typeLabel = lower(issue.type || 'Task');
+  const typeLabel = lower(issue.type || 'Task').replace(/^\[system\]\s*/, '');
   const components =
-    issue.components && issue.components.length > 0
+    Array.isArray(issue.components) && issue.components.length > 0
       ? issue.components.join(', ')
       : 'no specific component';
   const ageText =
@@ -336,6 +391,5 @@ if (typeof window !== 'undefined') {
   window.JiraTriage = { triageIssue: triageIssue };
 }
 
-// The single source of truth for the rules is ../triage-rules/triage.js
-// (spec: ../triage-rules/RULES.md, tests: ../triage-rules/test.js).
-// Keep this copy in sync when the rules change.
+// Spec: docs/triage-rules.md in this repo. Keep the maintainer's master
+// copy of the rules in sync when they change.

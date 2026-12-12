@@ -53,7 +53,7 @@ const App = () => {
     setRefreshing(true);
     setError(null);
     try {
-      const data = await invoke('getTriage', { issueKey });
+      const data = await invoke('getTriage'); // resolver reads the issue key from context, not the payload
       setTriage(data);
     } catch (err) {
       setError(`Could not load the triage for this issue. ${err && err.message ? err.message : 'Try refreshing the panel.'}`);
