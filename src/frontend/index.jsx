@@ -1,4 +1,4 @@
-// Jira Triage Assistant — issue panel frontend (UI Kit, render: native).
+// Jira Triage Assistant — issue panel frontend (UI Kit 2, render: native).
 //
 // Shows, for the open issue:
 //   1. a one-paragraph triage summary
@@ -7,21 +7,23 @@
 //   4. linked Confluence pages, if any
 //   5. suggested next steps
 // The panel asks the resolver (src/index.js) for the triage; all scoring
-// is deterministic (see ../triage-rules/RULES.md), so the panel never
-// invents a priority.
+// is deterministic, so the panel never invents a priority.
+//
+// NOTE: manifest.yml uses `render: native`, which is UI Kit 2 — the
+// frontend must use @forge/react + ForgeReconciler and React hooks.
+// The old @forge/ui (UI Kit 1) frontend never rendered under
+// render: native (panel stuck on grey skeleton bars).
 
-import ForgeUI, {
-  render,
-  Fragment,
+import React, { useState, useEffect, useCallback } from 'react';
+import ForgeReconciler, {
   Text,
   Heading,
   SectionMessage,
-  StatusLozenge,
+  Lozenge,
   Button,
+  Stack,
   useProductContext,
-  useState,
-  useEffect,
-} from '@forge/ui';
+} from '@forge/react';
 import { invoke } from '@forge/bridge';
 
 const LOZENGE_BY_PRIORITY = {
@@ -46,7 +48,7 @@ const App = () => {
   const [error, setError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!issueKey) return;
     setRefreshing(true);
     setError(null);
@@ -58,76 +60,80 @@ const App = () => {
     } finally {
       setRefreshing(false);
     }
-  };
+  }, [issueKey]);
 
   useEffect(() => {
     load();
-  }, [issueKey]);
+  }, [load]);
 
   if (error) {
     return (
-      <Fragment>
+      <Stack space="space.100">
         <SectionMessage title="Triage unavailable" appearance="warning">
           <Text>{error}</Text>
         </SectionMessage>
-        <Button text="Try again" onClick={load} />
-      </Fragment>
+        <Button onClick={load}>Try again</Button>
+      </Stack>
     );
   }
 
   if (!triage) {
-    return (
-      <Fragment>
-        <Text>Reading this issue to prepare its triage…</Text>
-      </Fragment>
-    );
+    return <Text>Reading this issue to prepare its triage…</Text>;
   }
 
+  const priority = (triage.priority && triage.priority.suggested) || 'P3';
+  const score = triage.priority && triage.priority.score;
+
   return (
-    <Fragment>
-      <Heading size="medium">Triage summary</Heading>
+    <Stack space="space.100">
+      <Heading as="h3" size="medium">Triage summary</Heading>
       <Text>{triage.summary}</Text>
 
-      <Heading size="medium">Suggested priority</Heading>
-      <StatusLozenge text={triage.priority.suggested} appearance={LOZENGE_BY_PRIORITY[triage.priority.suggested] || 'default'} />
+      <Heading as="h3" size="medium">Suggested priority</Heading>
+      <Lozenge appearance={LOZENGE_BY_PRIORITY[priority] || 'default'}>{priority}</Lozenge>
       <Text>
-        {PRIORITY_MEANING[triage.priority.suggested] || ''} Score {triage.priority.score} points — deterministic
-        rules, no AI guesswork.
+        {`${PRIORITY_MEANING[priority] || ''} Score ${score} points — deterministic rules, no AI guesswork.`}
       </Text>
 
       {(triage.reasons || []).length > 0 && (
-        <Fragment>
-          <Heading size="small">Why this priority</Heading>
+        <Stack space="space.050">
+          <Heading as="h4" size="small">Why this priority</Heading>
           {(triage.reasons || []).map((reason) => (
-            <Text key={reason}>• {reason}</Text>
+            <Text key={reason}>{`• ${reason}`}</Text>
           ))}
-        </Fragment>
+        </Stack>
       )}
 
       {(triage.linkedPages || []).length > 0 && (
-        <Fragment>
-          <Heading size="small">Linked Confluence pages</Heading>
+        <Stack space="space.050">
+          <Heading as="h4" size="small">Linked Confluence pages</Heading>
           {(triage.linkedPages || []).map((page) => (
-            <Text key={page.url}>• {page.title}</Text>
+            <Text key={page.url}>{`• ${page.title}`}</Text>
           ))}
-        </Fragment>
+        </Stack>
       )}
 
       {(triage.actions || []).length > 0 && (
-        <Fragment>
-          <Heading size="small">Suggested next steps</Heading>
+        <Stack space="space.050">
+          <Heading as="h4" size="small">Suggested next steps</Heading>
           {(triage.actions || []).map((action) => (
-            <Text key={action}>• {action}</Text>
+            <Text key={action}>{`• ${action}`}</Text>
           ))}
-        </Fragment>
+        </Stack>
       )}
 
-      <Button text={refreshing ? 'Refreshing…' : 'Refresh triage'} onClick={load} disabled={refreshing} />
+      <Button onClick={load} isDisabled={refreshing}>
+        {refreshing ? 'Refreshing…' : 'Refresh triage'}
+      </Button>
       <Text>
         Jira Triage Assistant triages with fixed rules only — it never calls a paid LLM.
       </Text>
-    </Fragment>
+    </Stack>
   );
 };
 
-export const run = render(<App />);
+ForgeReconciler.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
