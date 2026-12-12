@@ -18,12 +18,22 @@
 // Scopes needed (manifest.yml):
 //   read:jira-work, read:confluence-content.summary
 
-import Resolver from '@forge/resolver';
-import api, { route } from '@forge/api';
+import ResolverModule from '@forge/resolver';
+import apiModule, { route } from '@forge/api';
 import { triageIssue } from './triage-engine.js';
 import { mapJiraIssueToEngineInput } from './issue-map.js';
 import { adfToText } from './adf.js';
 import { extractConfluenceUrls, resolveLinkedPages } from './confluence.js';
+
+// Interop guard: package.json has "type": "module", so webpack treats
+// this file as strict ESM and a default import of the CommonJS
+// @forge/resolver / @forge/api packages yields the module namespace
+// object, not the class/API — `new Resolver()` then throws
+// "out_namespaceObject is not a constructor" at invoke time
+// (reproduced locally with a webpack bundle). Unwrap .default when
+// present; fall back to the module itself otherwise.
+const Resolver = ResolverModule.default || ResolverModule;
+const api = apiModule.default || apiModule;
 
 const resolver = new Resolver();
 
