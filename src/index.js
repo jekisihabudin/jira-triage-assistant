@@ -10,6 +10,11 @@
 // tests: ../triage-rules/test.js, 6/6 passing). The resolver only maps the
 // Jira response into the engine's input shape (src/issue-map.js).
 //
+// Calls use api.asApp(), not asUser(): asUser() needs a per-user
+// "Allow access" consent grant, and because the frontend catches the
+// invoke error, that consent prompt never appears — the panel just
+// showed "Triage unavailable". Read-only triage works fine as the app.
+//
 // Scopes needed (manifest.yml):
 //   read:jira-work, read:confluence-content.summary
 
@@ -32,7 +37,7 @@ resolver.define('getTriage', async ({ payload, context }) => {
   }
 
   // 1. Read the issue with every field the engine needs.
-  const issueRes = await api.asUser().requestJira(
+  const issueRes = await api.asApp().requestJira(
     route`/rest/api/3/issue/${issueKey}?fields=summary,description,labels,issuetype,priority,components,status,assignee,created,comment`
   );
   if (!issueRes.ok) {
@@ -45,7 +50,7 @@ resolver.define('getTriage', async ({ payload, context }) => {
   const descriptionText = adfToText((issueData.fields || {}).description);
   const urls = extractConfluenceUrls(`${engineInput.summary}\n${descriptionText}`);
   const linkedPages = await resolveLinkedPages(urls, async (pageId) => {
-    const pageRes = await api.asUser().requestConfluence(
+    const pageRes = await api.asApp().requestConfluence(
       route`/wiki/rest/api/content/${pageId}?expand=title`
     );
     if (!pageRes.ok) throw new Error(`Confluence returned ${pageRes.status}`);

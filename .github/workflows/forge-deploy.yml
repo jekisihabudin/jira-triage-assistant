@@ -102,3 +102,20 @@ jobs:
             echo "::error::forge install failed (exit $RC): $MSG"
             exit $RC
           fi
+
+      - name: Install to demo site Confluence (cross-product, best effort)
+        run: |
+          # The app declares a Confluence scope and reads linked page
+          # titles, so it is a cross-product app: it must also be
+          # installed on Confluence, or those calls are denied.
+          # Best effort: title lookup already falls back to a generic
+          # label, so a failure here must not fail the deploy.
+          RC=0; OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Confluence 2>&1) || RC=$?
+          echo "$OUT"
+          if [ $RC -ne 0 ] && echo "$OUT" | grep -qiE 'already installed|upgrade'; then
+            RC=0; OUT=$(forge install --demo-site --non-interactive --confirm-scopes -e development -p Confluence --upgrade 2>&1) || RC=$?
+            echo "$OUT"
+          fi
+          if [ $RC -ne 0 ]; then
+            echo "::warning::Confluence install exited $RC (continuing; linked-page titles will use the fallback label)"
+          fi

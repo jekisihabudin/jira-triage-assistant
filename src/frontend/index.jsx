@@ -56,7 +56,7 @@ const App = () => {
       const data = await invoke('getTriage', { issueKey });
       setTriage(data);
     } catch (err) {
-      setError('Could not load the triage for this issue. Try refreshing the panel.');
+      setError(`Could not load the triage for this issue. ${err && err.message ? err.message : 'Try refreshing the panel.'}`);
     } finally {
       setRefreshing(false);
     }
