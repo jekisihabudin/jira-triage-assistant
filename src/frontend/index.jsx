@@ -16,7 +16,7 @@ import ForgeUI, {
   Text,
   Heading,
   SectionMessage,
-  Lozenge,
+  StatusLozenge,
   Button,
   useProductContext,
   useState,
@@ -89,34 +89,34 @@ const App = () => {
       <Text>{triage.summary}</Text>
 
       <Heading size="medium">Suggested priority</Heading>
-      <Lozenge text={triage.priority.suggested} appearance={LOZENGE_BY_PRIORITY[triage.priority.suggested] || 'default'} />
+      <StatusLozenge text={triage.priority.suggested} appearance={LOZENGE_BY_PRIORITY[triage.priority.suggested] || 'default'} />
       <Text>
         {PRIORITY_MEANING[triage.priority.suggested] || ''} Score {triage.priority.score} points — deterministic
         rules, no AI guesswork.
       </Text>
 
-      {triage.reasons.length > 0 && (
+      {(triage.reasons || []).length > 0 && (
         <Fragment>
           <Heading size="small">Why this priority</Heading>
-          {triage.reasons.map((reason) => (
+          {(triage.reasons || []).map((reason) => (
             <Text key={reason}>• {reason}</Text>
           ))}
         </Fragment>
       )}
 
-      {triage.linkedPages.length > 0 && (
+      {(triage.linkedPages || []).length > 0 && (
         <Fragment>
           <Heading size="small">Linked Confluence pages</Heading>
-          {triage.linkedPages.map((page) => (
+          {(triage.linkedPages || []).map((page) => (
             <Text key={page.url}>• {page.title}</Text>
           ))}
         </Fragment>
       )}
 
-      {triage.actions.length > 0 && (
+      {(triage.actions || []).length > 0 && (
         <Fragment>
           <Heading size="small">Suggested next steps</Heading>
-          {triage.actions.map((action) => (
+          {(triage.actions || []).map((action) => (
             <Text key={action}>• {action}</Text>
           ))}
         </Fragment>
