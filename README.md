@@ -4,8 +4,7 @@ Triage every Jira issue in seconds — a clear summary and a suggested
 priority, right inside the issue, no AI bill attached.
 
 Built for [Codegeist 2026](https://codegeist2026.devpost.com/) (Atlassian,
-Devpost) — category **Apps for Software Teams**, targeting the **Best Rovo /
-Assignable Agents** bonus. $120,000+ in prizes, 33 paid places. Submission
+Devpost) — category **Apps for Software Teams**. $120,000+ in prizes, 33 paid places. Submission
 closes **23 Dec 2026 03:00 WIB**.
 
 ## What it does
@@ -62,11 +61,10 @@ forge install --demo-site   # free demo site with seeded Jira data (90 days)
 npm test                    # unit tests (no login needed)
 ```
 
-## Rovo agent (planned)
+## Scope
 
-The panel is step one. Step two wires the same `getTriage` resolver into a
-`rovo:agent` module so the triage is also callable from Rovo Chat — that is
-what the **Best Rovo / Assignable Agents** bonus rewards. See `../PLAN.md`.
+This submission is the Jira issue panel only. It does not include a Rovo
+agent module.
 
 ## License
 
