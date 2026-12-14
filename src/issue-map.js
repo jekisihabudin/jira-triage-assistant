@@ -38,7 +38,13 @@ function mapJiraIssueToEngineInput(issueData) {
     created: f.created || null,
     comments:
       f.comment && typeof f.comment.total === 'number' ? f.comment.total : 0,
-    assignee: (f.assignee && f.assignee.displayName) || null,
+    // An assignee can carry only an accountId when privacy settings
+    // hide the name; that issue still has an owner, so it must not
+    // fall through to the engine's "unassigned" signal.
+    assignee:
+      (f.assignee &&
+        (f.assignee.displayName || f.assignee.accountId || 'Assigned')) ||
+      null,
   };
 }
 

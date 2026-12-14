@@ -33,9 +33,15 @@ calls anywhere — no API keys, no per-call cost.
 - Rules spec: `docs/triage-rules.md`
 - Rule engine: `src/triage-engine.js` (zero dependencies, unit-tested)
 - Keyword matching is word-boundary-based: "change" does not trigger
-  "hang", "download" does not trigger "down".
+  "hang", "download" / "drop-down menu" do not trigger "down". URLs are stripped before
+  scanning, so a pasted runbook link slug cannot create signals either.
 - Confluence links are detected in plain text, hyperlinks, and smart
-  links, capped at 5 pages per issue.
+  links (Cloud `/wiki/...` forms and Server/DC `/display/SPACE/...`,
+  `/spaces/SPACE/pages/<id>/...` and `viewpage.action` forms), capped
+  at 5 pages per issue; the same page linked in
+  different URL forms is listed once. Page titles are resolved only
+  for pages on the same site (page ids are per-site, so a foreign
+  link keeps a generic title rather than borrowing a local page's).
 
 ## Project layout
 

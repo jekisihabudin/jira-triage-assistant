@@ -21,13 +21,15 @@
 
 const CRITICAL_KEYWORDS = [
   'crash', 'data loss', 'security', 'vulnerability', 'vulnerabilities',
-  'breach', 'outage', 'down', 'downtime', 'unavailable', 'payment', 'login',
-  'log in',
+  'vulnerable', 'breach', 'outage', 'down', 'downtime', 'unavailable',
+  'payment', 'login', 'log in', 'logged in', 'logging in',
+  'sign in', 'signed in', 'signing in', 'signin',
   'corrupt', 'leak',
 ];
 
 const MAJOR_KEYWORDS = [
-  'slow', 'performance', 'timeout', 'timed out', 'error', 'fail', 'broken',
+  'slow', 'performance', 'timeout', 'time out', 'timed out', 'times out',
+  'timing out', 'error', 'fail', 'broken',
   'regression', 'memory', 'freeze', 'freezing', 'frozen', 'hang', 'hung',
 ];
 
@@ -46,7 +48,32 @@ const MAJOR_LABELS = ['performance', 'ux', 'api', 'accessibility', 'mobile'];
 // --- Scoring weights -----------------------------------------------------
 
 const TYPE_SCORE = { incident: 40, bug: 20, story: 10, task: 5 };
-const PRIORITY_SCORE = { highest: 30, high: 20, medium: 10, low: 0, lowest: -5 };
+// Custom/renamed Jira types are common, and without aliases they fell
+// through to the Task score: a "Major Incident" triaged as backlog
+// (+5) and a "Defect" scored below a Story. Unknown types still
+// default to Task.
+const TYPE_ALIASES = {
+  'major incident': 'incident',
+  'production incident': 'incident',
+  'incident report': 'incident',
+  defect: 'bug',
+  'sub-bug': 'bug',
+  'user story': 'story',
+  'sub-task': 'task',
+  subtask: 'task',
+};
+// Jira priority schemes are customisable, and renamed priorities are
+// common ("Critical", "Blocker", "Trivial", ...). Without the aliases
+// every custom name fell through to the Medium default (+10), so a
+// "Critical" issue scored like a Medium one and a "Trivial" one scored
+// higher than a Low. Unknown names still default to Medium.
+const PRIORITY_SCORE = {
+  highest: 30, critical: 30, blocker: 30,
+  high: 20, urgent: 20, major: 20,
+  medium: 10, normal: 10,
+  low: 0, minor: 0,
+  lowest: -5, trivial: -5,
+};
 
 const CRITICAL_KEYWORD_POINTS = 25; // once, if any critical keyword matches
 const MAJOR_KEYWORD_POINTS = 10; // once, if any major keyword matches
@@ -96,8 +123,227 @@ function keywordPattern(word) {
   );
 }
 
+// Explicitly negated mentions are not signals: "no outage reported,
+// just a typo" triaged a footer typo as critical, and "not a crash,
+// just slow" as P1. Negation is only recognised next to the keyword
+// (a bounded set of intervening words is allowed: "without any
+// outage", "no reported outage", "not experiencing an outage",
+// "free from crashes", "not currently down"), and only in forms
+// where it negates the event/state itself — negating a desired
+// action is the problem ("no payment possible", "users cannot
+// login" stay critical), and absence of a safeguard is a real issue
+// ("no error handling", "without timeout configured" still count).
+// A keyword counts if ANY mention of it is not negated ("no outage
+// in EU. US outage ongoing.").
+const EVENT_NOUNS = new Set([
+  'crash', 'outage', 'downtime', 'data loss', 'breach', 'leak',
+  'vulnerability', 'vulnerabilities', 'error', 'regression', 'timeout',
+  'time out', 'freeze', 'hang', 'typo', 'cosmetic', 'spelling', 'wording',
+]);
+const STATE_OR_EVENT_VERBS = new Set([
+  'down', 'unavailable', 'broken', 'slow', 'corrupt', 'vulnerable',
+  'frozen', 'hung', 'crash', 'fail', 'hang', 'freeze', 'freezing',
+  'leak', 'error', 'timeout', 'time out', 'timed out', 'times out',
+  'timing out',
+]);
+const SAFEGUARD_AFTER =
+  /^\s+(?:handling|reporting|detection|alerts?|tests?|configured|configuration|settings?|monitoring|logging|protection|recovery|prevention|scanning|checks?|validation)\b/;
+// Compound events: a modifier keyword in front of an event noun
+// ("payment failures", "security breach", "login errors") is one
+// negated event when the negation sits before the modifier —
+// honouring only negation directly before the event noun meant
+// "no payment failures, just a typo" scored critical+major. The
+// modifier list is bounded so an unrelated word between the
+// negation and the event ("no users reported an outage") does not
+// negate it, and a safeguard after the event ("no payment error
+// handling") still counts.
+const EVENT_AFTER =
+  /^\s+(?:errors?|failures?|issues?|problems?|breach(?:es)?|vulnerabilit(?:y|ies)|outages?|downtime|crash(?:es)?|leaks?|incidents?|disruptions?|interruptions?)\b/;
+const EVENT_MODIFIER =
+  '(?:security|payment|login|sign[\\s-]in|signin|performance|memory|data|' +
+  'system|service|production|customer|checkout|auth|authentication|' +
+  'network|server|database|api|app|application|website|site|platform|users?)';
+const NEGATED_PREFIX =
+  /\b(?:no|without|zero|never)\s+(?:(?:sign|evidence|reports?)\s+of\s+)?(?:any\s+|an?\s+|the\s+)?(?:reported\s+|known\s+|confirmed\s+|observed\s+|detected\s+|current\s+|ongoing\s+|further\s+)?$/;
+const FREE_PREFIX = /\bfree\s+(?:from|of)\s+(?:any\s+)?$/;
+const NOT_A_PREFIX = /\bnot\s+an?\s+$/;
+const EXPERIENCING_PREFIX =
+  /\bnot\s+(?:currently\s+)?(?:experiencing|seeing|observing|reporting|having)\s+(?:any\s+|an?\s+|the\s+)?$/;
+const NEGATED_MODIFIER_PREFIX = new RegExp(
+  '\\b(?:no|without|zero|never)\\s+(?:any\\s+|an?\\s+|the\\s+)?' +
+    '(?:reported\\s+|known\\s+|confirmed\\s+|observed\\s+|detected\\s+|current\\s+|ongoing\\s+|further\\s+)?' +
+    EVENT_MODIFIER + '\\s+$'
+);
+const FREE_MODIFIER_PREFIX = new RegExp(
+  '\\bfree\\s+(?:from|of)\\s+(?:any\\s+)?' + EVENT_MODIFIER + '\\s+$'
+);
+const NOT_A_MODIFIER_PREFIX = new RegExp(
+  '\\bnot\\s+an?\\s+' + EVENT_MODIFIER + '\\s+$'
+);
+const EXPERIENCING_MODIFIER_PREFIX = new RegExp(
+  '\\bnot\\s+(?:currently\\s+)?(?:experiencing|seeing|observing|reporting|having)\\s+(?:any\\s+|an?\\s+|the\\s+)?' +
+    EVENT_MODIFIER + '\\s+$'
+);
+
+function isNegatedMention(text, match, word) {
+  const before = text.slice(Math.max(0, match.index - 48), match.index);
+  const after = text.slice(match.index + match[0].length);
+  if (/^-free\b/.test(after)) return true; // "crash-free", "error-free"
+  if (/\bnon-$/.test(before)) return true; // "non-payment issue"
+  if (/\bnot\s+an?\s+$/.test(before)) return true; // "not a crash/typo"
+  if (
+    EVENT_NOUNS.has(word) &&
+    (NEGATED_PREFIX.test(before) ||
+      EXPERIENCING_PREFIX.test(before) ||
+      FREE_PREFIX.test(before)) &&
+    !SAFEGUARD_AFTER.test(after)
+  ) {
+    // "no outage", "without any downtime", "no reported outage",
+    // "no sign of a leak", "not experiencing an outage",
+    // "free from crashes"
+    return true;
+  }
+  // Compound event, modifier side: "no payment failures" — the
+  // negation precedes the modifier keyword and an event noun
+  // follows it. "No payment possible" has no event noun after it,
+  // so negating a desired action still counts.
+  const eventAfter = after.match(EVENT_AFTER);
+  if (
+    eventAfter &&
+    !SAFEGUARD_AFTER.test(after.slice(eventAfter[0].length)) &&
+    (NEGATED_PREFIX.test(before) ||
+      FREE_PREFIX.test(before) ||
+      NOT_A_PREFIX.test(before) ||
+      EXPERIENCING_PREFIX.test(before))
+  ) {
+    return true;
+  }
+  // Compound event, event side: "no security breach" — the negation
+  // and a bounded modifier precede the event noun ("fail" covers
+  // "failures", which is not in EVENT_NOUNS).
+  if (
+    (EVENT_NOUNS.has(word) || word === 'fail') &&
+    !SAFEGUARD_AFTER.test(after) &&
+    (NEGATED_MODIFIER_PREFIX.test(before) ||
+      FREE_MODIFIER_PREFIX.test(before) ||
+      NOT_A_MODIFIER_PREFIX.test(before) ||
+      EXPERIENCING_MODIFIER_PREFIX.test(before))
+  ) {
+    return true;
+  }
+  if (
+    STATE_OR_EVENT_VERBS.has(word) &&
+    /\b(?:not|never|no\s+longer)\s+(?:currently\s+|actually\s+|really\s+)?$/.test(before)
+  ) {
+    return true; // "is not down", "not currently down", "never crashes"
+  }
+  if (
+    STATE_OR_EVENT_VERBS.has(word) &&
+    /[a-z]n['’]t\s+(?:currently\s+|actually\s+|really\s+)?$/.test(before)
+  ) {
+    return true; // "isn't down", "doesn't crash" (but "can't login" stays)
+  }
+  return false;
+}
+
 function containsAny(text, words) {
-  return words.filter((w) => keywordPattern(w).test(text));
+  return words.filter((w) => {
+    const pattern = new RegExp(keywordPattern(w).source, 'g');
+    for (const match of text.matchAll(pattern)) {
+      if (!isNegatedMention(text, match, w)) return true;
+    }
+    return false;
+  });
+}
+
+// Duplicate assertions in prose. A bare "same as" is not one: "same as
+// yesterday, still down" describes a continuing outage, and flagging it
+// capped a P0 at P1 and told the triager to mark it duplicate. "Same
+// as" only counts when it points at another issue (a key, #123, or "the
+// original issue"-style reference). Negated ("not a duplicate of CS-9")
+// and questioned ("is this a duplicate of CS-9?") mentions are not
+// assertions either. The `duplicate` label stays authoritative.
+// A negation only counts in the same clause as the phrase: scanning
+// the whole sentence lead-in meant "Not urgent, duplicate of CS-9"
+// and "No, this is a duplicate of CS-9" were missed, so a duplicate
+// kept its P0 and never got the mark-as-duplicate action.
+function isDuplicateText(text, ownKey) {
+  // An assertion pointing at this issue itself is not one: the
+  // original issue often records the copies ("CS-10 is a duplicate
+  // of CS-9" written on CS-9), and flagging it capped the original
+  // at P1 and told the triager to mark it duplicate. Capture group 1
+  // is the target key when the assertion names one.
+  // A demonstrative filler may sit between the phrase and the key —
+  // above all from ADF links, where the anchor text precedes the key
+  // the converter appends: "same as [this one](…/browse/CS-9)"
+  // reaches here as "same as this one cs-9" and was missed.
+  const filler = '(?:(?:this|that)\\s+(?:one|issue|bug|report|ticket)\\s+)?';
+  const patterns = [
+    new RegExp('\\bduplicate of(?:\\s+' + filler + '([a-z][a-z0-9_]*-\\d+)\\b)?', 'g'),
+    new RegExp('\\bdup of\\s+' + filler + '([a-z][a-z0-9_]*-\\d+)\\b', 'g'),
+    /\bduplicates\s+([a-z][a-z0-9_]*-\d+)\b/g,
+    /\b(?:is|was) an? duplicate\b/g,
+    // Standard resolution phrasings ("marked/closing as duplicate",
+    // "duplicated in CS-9") were missed, so a duplicate outage kept
+    // its P0 and the panel said "escalate to on-call". A bare
+    // "duplicate ticket" is NOT an assertion: "duplicate tickets are
+    // being created" describes a defect, not this issue.
+    /\b(?:marked|closing|closed|resolved|flagged)(?:\s+(?:this|it))?\s+as\s+(?:an?\s+)?duplicate\b/g,
+    new RegExp('\\bduplicated\\s+(?:in|as)\\s+' + filler + '([a-z][a-z0-9_]*-\\d+)\\b', 'g'),
+    new RegExp('\\bsame (?:(?:issue|bug|report|ticket) )?as\\s+(?:' + filler + '([a-z][a-z0-9_]*-\\d+)|#\\d+|(?:the\\s+)?(?:original|earlier|previous|other|another)\\s+(?:issue|bug|report|ticket))\\b', 'g'),
+  ];
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      if (match[1] && ownKey && match[1] === ownKey) continue;
+      // "...is a duplicate of CS-9" / "marked as duplicate of CS-9":
+      // the keyless patterns above still point at this issue itself.
+      const ofTarget = text
+        .slice(match.index + match[0].length)
+        .match(new RegExp('^\\s+of\\s+' + filler + '([a-z][a-z0-9_]*-\\d+)\\b'));
+      if (ofTarget && ownKey && ofTarget[1] === ownKey) continue;
+      const before = text.slice(0, match.index);
+      const sentenceStart = Math.max(
+        before.lastIndexOf('.'), before.lastIndexOf('!'),
+        before.lastIndexOf('?'), before.lastIndexOf(';'),
+        before.lastIndexOf('\n')
+      );
+      const leadIn = before.slice(sentenceStart + 1);
+      // Negation scope = the clause containing the phrase: text after
+      // the last clause separator (comma/colon) or contrast ("but").
+      const clause = leadIn.split(/[,;:]|\bbut\b/).pop();
+      // Affirming idioms contain a negation word but assert the
+      // duplicate ("no doubt this is a duplicate of CS-9", "not only
+      // a duplicate of CS-9"): strip them before the negation test,
+      // or the duplicate keeps its P0.
+      const clauseNoIdiom = clause.replace(
+        /\b(?:no\s+(?:doubt|question)|not\s+(?:only|just))\b/g, ' '
+      );
+      if (/\b(?:not|no|never|isn['’]?t|aren['’]?t|wasn['’]?t)\b/.test(clauseNoIdiom)) continue;
+      // Hedged/questioned mentions are not assertions either, and
+      // summaries often drop the "?": "Possible duplicate of CS-9",
+      // "Check if this is a duplicate", "Is this a duplicate of CS-9"
+      // capped a P0 at P1 and replaced escalation with "mark as
+      // duplicate" for an outage nobody had confirmed was a copy.
+      // Scope is the same clause as negation, so "Possibly stale,
+      // duplicate of CS-9" still counts.
+      if (
+        /\b(?:possible|possibly|potential|potentially|suspected|maybe|might|could\s+be|may\s+be)\b/.test(clause) ||
+        /\b(?:check|verify|confirm)\s+(?:if|whether)\b/.test(clause) ||
+        /^\s*(?:is|are|was|were)\s+(?:this|it|that|these)\b/.test(clause) ||
+        // Question form without the "?" and bare imperatives:
+        // "Could this be a duplicate of CS-9" / "Verify duplicate
+        // of CS-9" ask for a check, they do not assert one.
+        /\b(?:could|might|would|should|may)\s+(?:\w+\s+){0,3}?be\b/.test(clause) ||
+        /^\s*(?:check|verify|confirm)\s*$/.test(clause)
+      ) continue;
+      if (/^\s*,?\s*(?:possibly|maybe)\b/.test(text.slice(match.index + match[0].length))) continue;
+      const rest = text.slice(match.index);
+      const sentenceEnd = rest.search(/[.!?\n]/);
+      if (sentenceEnd >= 0 && rest[sentenceEnd] === '?') continue;
+      return true;
+    }
+  }
+  return false;
 }
 
 function joinList(items) {
@@ -112,7 +358,7 @@ function ageDays(issue, now) {
   const created = new Date(issue.created);
   if (Number.isNaN(created.getTime())) return 0;
   const diffMs = now.getTime() - created.getTime();
-  if (diffMs <= 0) return 0;
+  if (!(diffMs > 0)) return 0; // future-dated, or NaN from a bad `now`
   return Math.floor(diffMs / 86400000);
 }
 
@@ -127,20 +373,72 @@ function priorityForScore(score) {
 
 function triageIssue(issue, now) {
   issue = issue && typeof issue === 'object' ? issue : {};
-  const ref = now ? new Date(now) : new Date();
-  const text = lower(issue.summary) + ' ' + lower(issue.description);
+  const parsedRef = now ? new Date(now) : new Date();
+  // An invalid `now` must not leak NaN into the summary ("open for NaN days").
+  const ref = Number.isNaN(parsedRef.getTime()) ? new Date() : parsedRef;
+  // URLs are link metadata, not prose: a pasted runbook URL whose slug
+  // says "Outage+payment+crash" must not manufacture keyword signals.
+  // (Hyperlink/smart-link URLs are already excluded upstream in the
+  // mapper; this covers URLs typed as plain text in summary/description.
+  // Link extraction for Confluence happens separately, before this.)
+  // A /browse/<KEY> URL is the one link whose tail is prose-equivalent:
+  // "same as https://…/browse/CS-9" points at another issue exactly
+  // like "same as CS-9", and stripping the whole URL ate the key the
+  // duplicate assertion needed. Keep the (canonical uppercase) key,
+  // drop the rest of the URL so slugs still manufacture nothing.
+  const keepBrowseKey = (url) => {
+    const m = url.match(/\/browse\/([A-Z][A-Z0-9_]*-\d+)(?![A-Za-z0-9_-])/);
+    return m ? ' ' + m[1] + ' ' : ' ';
+  };
+  const rawText =
+    (issue.summary == null ? '' : String(issue.summary)) +
+    ' ' +
+    (issue.description == null ? '' : String(issue.description));
+  const text = rawText
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, keepBrowseKey)
+    // Bare-domain links and email addresses are link metadata too: a
+    // pasted "demo.atlassian.net/wiki/.../Outage+payment" runbook or
+    // "outage@example.com" must not manufacture signals either. But a
+    // dotted pair is only a link when it ends in a plausible TLD:
+    // prose typed without a space after the period ("Payment.failed
+    // for all users") is not a domain, and stripping it ate the
+    // critical + major signals whole.
+    .replace(/\S+@\S+/g, ' ')
+    .replace(
+      /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|co|id|app|dev|ai|xyz|info|biz|tv|cc|uk|de|jp|au|ca|fr|nl|sg|ph|vn|th|br|es|se|fi|dk|pl|cn|kr|tw|hk|nz|za|mx|gov|edu|internal|local|corp|lan|intranet)\b(?::\d+)?(?:[/?#]\S*)?/gi,
+      keepBrowseKey
+    )
+    .toLowerCase()
+    // "down" is an outage signal ("checkout is down"), but the same
+    // word in UI prose ("drop-down menu", "scroll down button",
+    // "count down timer") is navigation language: it manufactured a
+    // critical +25 and triaged a cosmetic menu bug as P1. Strip those
+    // phrases only; other signals in the same text still count.
+    .replace(
+      /\b(?:drop|scroll|count|pull|push|write|fall|fell|calm|upside)[\s-]+down\b/g,
+      ' '
+    )
+    .replace(/\bdown[\s-]+(?:arrow|button|key|vote)\b/g, ' ')
+    // "App slows down after an hour" is a performance report, not an
+    // outage: keep the major "slow" signal, drop the critical "down".
+    .replace(/\b(slow|slows|slowed|slowing)[\s-]+down\b/g, '$1');
   // Dedupe: the same label twice must not score (or read) twice.
+  // Jira labels cannot contain spaces, so multi-word labels are written
+  // with underscores as often as hyphens ("customer_facing", "sev_1"):
+  // normalise underscores to hyphens or those labels never match the
+  // signal lists below.
   const labels = [
     ...new Set(
       (Array.isArray(issue.labels) ? issue.labels : [])
-        .map((l) => lower(l).trim())
+        .map((l) => lower(l).trim().replace(/_/g, '-'))
         .filter(Boolean)
     ),
   ];
   // Jira Service Management names its system types "[System] Incident" etc.
-  const type = lower(issue.type || 'Task').replace(/^\[system\]\s*/, '');
-  const jiraPriority = lower(issue.priority || 'Medium');
-  const status = lower(issue.status || 'To Do');
+  const rawType = lower(issue.type || 'Task').trim().replace(/^\[system\]\s*/, '').trim();
+  const type = TYPE_ALIASES[rawType] || rawType;
+  const jiraPriority = lower(issue.priority || 'Medium').trim();
+  const status = lower(issue.status || 'To Do').trim();
   // Jira status category key: 'new' | 'indeterminate' | 'done'. The name
   // alone misses custom/localised workflows ("Selesai", "In Review", ...).
   const statusCategory = lower(issue.statusCategory);
@@ -150,13 +448,21 @@ function triageIssue(issue, now) {
       : 0;
   const age = ageDays(issue, ref);
 
+  // The status category is authoritative when present — it is what Jira
+  // boards and reports use. The name is only a fallback for input with
+  // no category: a "Resolved" status in the In Progress category (a
+  // common awaiting-verification workflow) is not done, and an
+  // "In Progress" status miscategorised as To Do is not being worked on.
+  const hasCategory = ['new', 'indeterminate', 'done'].includes(statusCategory);
+  const isDone = hasCategory
+    ? statusCategory === 'done'
+    : status === 'done' || status === 'resolved' || status === 'closed';
+  const isInProgress = hasCategory
+    ? statusCategory === 'indeterminate'
+    : status === 'in progress';
+
   // Resolved issues need no triage — just verify and close.
-  if (
-    statusCategory === 'done' ||
-    status === 'done' ||
-    status === 'resolved' ||
-    status === 'closed'
-  ) {
+  if (isDone) {
     const statusLabel = issue.status ? status : 'done';
     return {
       key: issue.key || null,
@@ -252,7 +558,7 @@ function triageIssue(issue, now) {
     score += UNASSIGNED_POINTS;
     reasons.push('unassigned (+' + UNASSIGNED_POINTS + ')');
   }
-  if (status === 'in progress' || statusCategory === 'indeterminate') {
+  if (isInProgress) {
     score += IN_PROGRESS_POINTS;
     reasons.push(
       status === 'in progress'
@@ -262,10 +568,10 @@ function triageIssue(issue, now) {
     );
   }
 
-  // Duplicate detection: explicit label, or "same as" / "duplicate of" in text.
+  // Duplicate detection: explicit label, or a duplicate assertion in text.
   const duplicate =
     labels.includes('duplicate') ||
-    containsAny(text, ['same as', 'duplicate of']).length > 0;
+    isDuplicateText(text, lower(issue.key).trim() || null);
 
   let priority = priorityForScore(score);
   if (duplicate && priority === 'P0') {
@@ -302,7 +608,7 @@ function triageIssue(issue, now) {
 // --- Summary and actions ---------------------------------------------------
 
 function buildSummary(issue, ctx) {
-  const typeLabel = lower(issue.type || 'Task').replace(/^\[system\]\s*/, '');
+  const typeLabel = lower(issue.type || 'Task').trim().replace(/^\[system\]\s*/, '').trim();
   const components =
     Array.isArray(issue.components) && issue.components.length > 0
       ? issue.components.join(', ')
@@ -352,7 +658,10 @@ function buildActions(issue, ctx) {
   const actions = [];
 
   if (ctx.signals.duplicate) {
-    actions.push('Mark as duplicate and link the original issue.');
+    // Marking it duplicate is the whole next step: also telling the
+    // triager to add it to the sprint / backlog and assign an owner
+    // contradicted the duplicate verdict.
+    return ['Mark as duplicate and link the original issue.'];
   }
 
   if (ctx.priority === 'P0') {

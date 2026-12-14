@@ -29,7 +29,7 @@ const { route } = require('@forge/api');
 const { triageIssue } = require('./triage-engine.js');
 const { mapJiraIssueToEngineInput, issueKeyFromContext } = require('./issue-map.js');
 const { adfToText } = require('./adf.js');
-const { extractConfluenceUrls, resolveLinkedPages } = require('./confluence.js');
+const { extractConfluenceUrls, resolveLinkedPages, hostOf } = require('./confluence.js');
 
 const resolver = new Resolver();
 
@@ -58,6 +58,11 @@ resolver.define('getTriage', async ({ context }) => {
   // engine input above deliberately excludes them from keyword scanning.
   const descriptionText = adfToText((issueData.fields || {}).description);
   const urls = extractConfluenceUrls(`${engineInput.summary}\n${descriptionText}`);
+  // Titles are fetched from this site's Confluence only (page ids are
+  // per-site), so links to other sites keep the generic title instead
+  // of borrowing a same-id local page's title. The issue's `self` URL
+  // carries this site's host.
+  const ownHost = hostOf(issueData.self);
   const linkedPages = await resolveLinkedPages(urls, async (pageId) => {
     const pageRes = await api.asApp().requestConfluence(
       route`/wiki/rest/api/content/${pageId}?expand=title`
@@ -65,7 +70,7 @@ resolver.define('getTriage', async ({ context }) => {
     if (!pageRes.ok) throw new Error(`Confluence returned ${pageRes.status}`);
     const page = await pageRes.json();
     return { title: page.title };
-  });
+  }, ownHost);
 
   // 3. Deterministic triage — same input, same output, every time.
   const result = triageIssue(engineInput, new Date());

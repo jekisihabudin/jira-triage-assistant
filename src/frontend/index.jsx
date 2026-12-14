@@ -14,7 +14,7 @@
 // The old @forge/ui (UI Kit 1) frontend never rendered under
 // render: native (panel stuck on grey skeleton bars).
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import ForgeReconciler, {
   Text,
   Heading,
@@ -47,26 +47,50 @@ const App = () => {
   const [triage, setTriage] = useState(null);
   const [error, setError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
+  // Sequence of the latest load: navigating to another issue (or a slow
+  // refresh racing a newer load) must never let an older response land
+  // last and show one issue's triage on another issue.
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
-    if (!issueKey) return;
+    // Bump the sequence even when there is no issue key: navigating
+    // away to a context without one must invalidate any in-flight
+    // load, or its late response would land and show the previous
+    // issue's triage.
+    const seq = ++loadSeq.current;
+    if (!issueKey) {
+      setRefreshing(false);
+      return;
+    }
     setRefreshing(true);
     setError(null);
     try {
       const data = await invoke('getTriage'); // resolver reads the issue key from context, not the payload
+      if (seq !== loadSeq.current) return; // superseded while in flight
       setTriage(data);
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       setError(`Could not load the triage for this issue. ${err && err.message ? err.message : 'Try refreshing the panel.'}`);
     } finally {
-      setRefreshing(false);
+      if (seq === loadSeq.current) setRefreshing(false);
     }
   }, [issueKey]);
 
   useEffect(() => {
+    // New issue: clear the previous issue's triage before loading, so
+    // the panel never displays it under the wrong issue while the
+    // resolver runs. (Refresh calls load() directly and keeps data.)
+    setTriage(null);
+    setError(null);
     load();
+    // Invalidate any in-flight load on issue change / unmount so a
+    // late response can never set state for the wrong issue.
+    return () => {
+      loadSeq.current++;
+    };
   }, [load]);
 
-  if (error) {
+  if (error && !triage) {
     return (
       <Stack space="space.100">
         <SectionMessage title="Triage unavailable" appearance="warning">
@@ -86,6 +110,11 @@ const App = () => {
 
   return (
     <Stack space="space.100">
+      {error && (
+        <SectionMessage title="Refresh failed" appearance="warning">
+          <Text>{`${error} Showing the previous triage.`}</Text>
+        </SectionMessage>
+      )}
       <Heading as="h3" size="medium">Triage summary</Heading>
       <Text>{triage.summary}</Text>
 

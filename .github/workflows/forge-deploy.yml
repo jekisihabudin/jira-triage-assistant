@@ -2,19 +2,40 @@ name: Forge deploy
 
 on:
   workflow_dispatch:
+    inputs:
+      environment:
+        description: Forge environment to deploy
+        type: choice
+        options: [development, production]
+        default: development
   push:
     branches: [main]
 
 permissions:
   contents: write
 
+# One deploy at a time: a push-triggered development deploy and a manual
+# production dispatch must never race each other in Forge. Later runs
+# queue instead of cancelling the one in flight.
+concurrency:
+  group: forge-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    env:
-      FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
-      FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+    # Forge credentials are scoped to the steps that run forge (below):
+    # checkout, npm ci and npm test must never see the API token in
+    # their environment (dependency install scripts run there).
     steps:
+      # Fail fast, before checkout/install: production only ever deploys
+      # main. (The Deploy step re-checks this as defence in depth.)
+      - name: Refuse production deploy from a non-main ref
+        if: ${{ inputs.environment == 'production' && github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::Production deploy refused: ref is $GITHUB_REF, not refs/heads/main. Re-run the workflow from main."
+          exit 1
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -24,12 +45,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Never deploy code whose unit tests fail — this gate covers both
+      # the push-triggered development deploy and manual production.
+      - name: Run unit tests
+        run: npm test
+
       - name: Install Forge CLI
         run: |
           npm install -g @forge/cli
           forge settings set usage-analytics false
 
       - name: Register app if needed
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
         run: |
           run_forge() {
             local label="$1"; shift
@@ -64,8 +93,21 @@ jobs:
           fi
 
       - name: Deploy
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+          # Push events have no dispatch input, so they stay on
+          # development; production only happens via manual dispatch.
+          FORGE_ENV: ${{ inputs.environment || 'development' }}
         run: |
-          RC=0; OUT=$(forge deploy --non-interactive 2>&1) || RC=$?
+          echo "Deploying to Forge environment: $FORGE_ENV"
+          # Manual dispatch can pick any branch; production must only
+          # ever deploy main, never an unmerged branch by accident.
+          if [ "$FORGE_ENV" = "production" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Production deploy refused: ref is $GITHUB_REF, not refs/heads/main. Re-run the workflow from main."
+            exit 1
+          fi
+          RC=0; OUT=$(forge deploy --non-interactive -e "$FORGE_ENV" 2>&1) || RC=$?
           echo "$OUT"
           if [ $RC -ne 0 ]; then
             MSG=$(echo "$OUT" | tr '\n' ' ' | cut -c1-800)
@@ -74,6 +116,10 @@ jobs:
           fi
 
       - name: Install to demo site
+        if: ${{ (inputs.environment || 'development') == 'development' }}
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
         run: |
           RC=0; OUT=$(forge site provision --non-interactive 2>&1) || RC=$?
           echo "$OUT"
@@ -104,6 +150,10 @@ jobs:
           fi
 
       - name: Install to demo site Confluence (cross-product, best effort)
+        if: ${{ (inputs.environment || 'development') == 'development' }}
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
         run: |
           # The app declares a Confluence scope and reads linked page
           # titles, so it is a cross-product app: it must also be
